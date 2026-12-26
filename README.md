@@ -4,28 +4,39 @@
 
 # Exact 15-puzzle solver
 
-The additive 5-5-5 groups are {1,2,3,5,6}, {4,7,8,11,12} and
-{9,10,13,14,15}. Compact regions capture interactions among neighbors.
-The last group mirrors the first vertically, so two stored tables suffice.
+Each pattern tracks five tiles and the blank. The groups are {1,2,3,5,6},
+{4,7,8,11,12} and {9,10,13,14,15}. Offline 0–1 BFS starts only at the
+projection of the solved board, with the blank in cell 15 (zero-based).
+A slide costs one when it moves a group tile and zero otherwise. Flooding
+zero-cost edges before advancing each layer gives exact abstract distances.
+With group tiles home, other blank cells get zero only if connected to the
+goal blank by free slides. During search, the tiles can separate free cells
+into regions with different costs.
 
-Offline 0–1 BFS starts with the five tiles home and the blank in every free
-cell. Only slides of group tiles cost one. We minimize over starting blank
-positions and index by five four-bit positions. Unused indices are padding.
-Each solution pays for each slide in exactly one group, so the sum is a
-lower bound. Transposing positions and goal labels preserves distances.
-We take the larger of the original and transposed sums.
+Flipping rows maps the third group onto the first and sends the goal blank
+to cell 3. With the first group home, cells 3, 7, 11 and 15 form a free
+path, so both goal blanks give identical distances. We flip the lookup
+blank too. Each packed five-position index selects a little-endian 16-bit
+row ID. Identical rows of 16 blank distances share storage. The file is
+zlib-compressed and base64 encoded.
 
-Bucket A* orders paths by the largest cost-plus-bound seen along the path,
-breaking ties toward deeper paths. Every prefix gives a lower bound on any
-completion through it. Cheaper arrivals reopen states, and immediate reversals
-cannot improve a solution. Thus the first goal reached at minimum priority
-is optimal. A zero bound requires every tile home. All bounds have solution
-parity because each charged move changes a tile's checkerboard color.
-Both searches can therefore advance by two. A* excludes costs over the
-promised 60 and raises an error if exhausted.
+Every solution projects to three abstract paths whose costs sum to its
+length. The sum of their minimum costs is therefore admissible. Transposing
+both positions and goal labels preserves the puzzle, so the maximum of
+the two sums is also admissible. Each slide leaves the other two groups'
+distances unchanged because it is reversible at zero cost in those groups.
+IDA* updates only the affected group in each reading.
 
-Run `python3 -P -s main.py`. Local runs accept file paths in `MAKEFUN_INPUT`
-and `MAKEFUN_OUTPUT`. Set `SLIDING=ida` for IDA*. Run `python3 gen_tables.py`
-to regenerate the data. With the sibling practice kit available, run
-`python3 tests.py` and `python3 bench.py`. The benchmark prints median CPU
-and maximum wall seconds over three fresh processes per file.
+IDA* starts at the bound. A charged move flips a tile's checkerboard color,
+so both sums have solution parity and thresholds advance by two. The packed
+positions identify the board, including the missing blank position. A visit
+with at least as many moves left covers every useful continuation from a
+later visit. Immediate reversals and cycles cannot improve a shortest path.
+The cache allows revisits with larger budgets. At zero remaining moves,
+a fitting bound implies all tiles are home. The first successful threshold
+is optimal.
+
+Run `python3 -P -s main.py`. Local paths can be set with `MAKEFUN_INPUT`
+and `MAKEFUN_OUTPUT`. Set `SLIDING=astar` for bucket A* with deeper paths
+first at equal priority, reopening cheaper arrivals and using the contest's
+60-move ceiling. Both searches use only the standard library and table.txt.
